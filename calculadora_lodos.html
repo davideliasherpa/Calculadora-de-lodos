@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calculadora de Producción de Lodos - PTAP</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 20px; }
+    h1 { text-align: center; color: #e94560; margin-bottom: 20px; font-size: 1.5rem; }
+    .container { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .card { background: #16213e; border-radius: 10px; padding: 20px; }
+    .card h2 { color: #e94560; margin-bottom: 15px; font-size: 1.1rem; border-bottom: 1px solid #e94560; padding-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; text-align: center; border-bottom: 1px solid #333; }
+    th { color: #e94560; font-weight: 600; }
+    td:first-child { text-align: left; }
+    input { width: 100%; padding: 8px; border: 1px solid #333; border-radius: 5px; background: #0f0f23; color: #fff; text-align: center; font-size: 1rem; }
+    input:focus { outline: none; border-color: #e94560; }
+    .result { color: #4ade80; font-weight: 600; text-align: center; }
+    .highlight { color: #60a5fa; text-align: center; }
+    label { display: flex; align-items: center; justify-content: flex-end; gap: 8px; cursor: pointer; }
+    .chart-container { grid-column: 1 / -1; }
+    canvas { max-height: 350px; }
+    .instructions { font-size: 0.85rem; color: #888; margin-bottom: 10px; }
+    .warning { color: #f59e0b; font-size: 0.8rem; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>CALCULADORA DE PRODUCCIÓN DE LODOS - PTAP</h1>
+
+  <div class="container">
+    <!-- Tabla de datos de entrada -->
+    <div class="card">
+      <h2>DATOS DE ENTRADA</h2>
+      <p class="instructions">Ingrese los valores para calcular la producción de lodos</p>
+      <table>
+        <tr><th>Variable</th><th>Valor</th><th>Unidad</th></tr>
+        <tr><td>Caudal (Q)</td><td><input type="number" id="Q" value="100" step="0.01" onchange="calcular()"></td><td>m³/s</td></tr>
+        <tr><td>Turbiedad (T)</td><td><input type="number" id="T" value="50" step="0.1" onchange="calcular()"></td><td>NTU</td></tr>
+        <tr><td>Color (C)</td><td><input type="number" id="C" value="30" step="0.1" onchange="calcular()"></td><td>uPt-Co</td></tr>
+        <tr><td>Dosis Coagulante (D)</td><td><input type="number" id="D" value="25" step="0.1" onchange="calcular()"></td><td>mg/L</td></tr>
+        <tr><td>Sólidos Suspendidos (SS)</td><td><input type="number" id="SS" value="40" step="0.1" onchange="calcular()"></td><td>mg/L</td></tr>
+        <tr><td colspan="3" style="text-align: right;"><label>Usar SS calculado de turbiedad <input type="checkbox" id="usarSSCalculado" onchange="calcular()"></label></td></tr>
+        <tr><td>Alúmina/Aluminio (A)</td><td><input type="number" id="A" value="5" step="0.1" onchange="calcular()"></td><td>mg/L</td></tr>
+      </table>
+      <p class="warning">⚠ Si marca "Usar SS calculado": AFEE, Cornwell y CETESB usan su SS en vez de multiplicar T por 1.2, 1.5 o 1.5</p>
+
+<h2 style="color: #e94560; margin-top: 20px; font-size: 1rem; border-bottom: 1px solid #e94560; padding-bottom: 8px;">CONVERSIÓN TURBIEDAD → SÓLIDOS SUSPENDIDOS</h2>
+      <p class="instructions">Relación T/SS para su agua (ingrese el factor de su fuente)</p>
+      <table>
+        <tr><th>Parámetro</th><th>Valor</th><th>Unidad</th></tr>
+        <tr><td>Factor T/SS</td><td><input type="number" id="factor" value="1.2" step="0.1" onchange="calcular()"></td><td>-</td></tr>
+        <tr><td colspan="3" style="text-align: right;"><label>Tiene Desarenador <input type="checkbox" id="tieneDesarenador" onchange="calcular()"></label></td></tr>
+        <tr id="filaDesarenador" style="display: none;"><td>Eficiencia Desarenador</td><td><input type="number" id="effDes" value="30" min="0" max="100" step="1" onchange="calcular()"></td><td>%</td></tr>
+        <tr><td>Turbiedad corregida</td><td><span id="tCorregida" class="result">-</span></td><td>NTU</td></tr>
+        <tr><td>SS Calculado</td><td><span id="ssCalc" class="result">-</span></td><td>mg/L</td></tr>
+      </table>
+      <p class="warning">⚠ Ingrese el factor según su fuente de agua (rango típico: 0.5 - 2.0)</p>
+    </div>
+
+    <!-- Resultados + Ecuaciones -->
+    <div class="card">
+      <h2>RESULTADOS</h2>
+      <table>
+        <tr><th>Modelo</th><th>P (kg/m³)</th><th>W (kg/día)</th></tr>
+        <tr><td class="highlight">AFEE</td><td id="afee_P" class="result">-</td><td id="afee_W" class="result">-</td></tr>
+        <tr><td class="highlight">Cornwell & Koppers</td><td id="corn_P" class="result">-</td><td id="corn_W" class="result">-</td></tr>
+        <tr><td class="highlight">AWWA</td><td id="awwa_P" class="result">-</td><td id="awwa_W" class="result">-</td></tr>
+        <tr><td class="highlight">Coskun</td><td id="cos_P" class="result">-</td><td id="cos_W" class="result">-</td></tr>
+        <tr><td class="highlight">CETESB</td><td id="cete_P" class="result">-</td><td id="cete_W" class="result">-</td></tr>
+        <tr><td class="highlight">J. Romero Rojas</td><td>-</td><td id="romero_W" class="result">-</td></tr>
+      </table>
+      <h2 style="margin-top: 20px;">ECUACIONES UTILIZADAS</h2>
+      <table>
+        <tr><th>Modelo</th><th>Ecuación</th></tr>
+        <tr>
+          <td class="highlight">AFEE</td>
+          <td style="font-size: 0.85rem; text-align: center;">P = (1.2×T + 0.07×C + 0.17×D + A) × 10⁻³<br>W = 86400 × P × Q</td>
+        </tr>
+        <tr>
+          <td class="highlight">Cornwell</td>
+          <td style="font-size: 0.85rem; text-align: center;">P = (0.44×D + 1.5×T + A) × 10⁻³<br>W = 86400 × P × Q</td>
+        </tr>
+        <tr>
+          <td class="highlight">AWWA</td>
+          <td style="font-size: 0.85rem; text-align: center;">P = 3.5 × 10⁻³ × T<sup>0.66</sup><br>W = 86400 × P × Q</td>
+        </tr>
+        <tr>
+          <td class="highlight">Coskun</td>
+          <td style="font-size: 0.85rem; text-align: center;">S = 86.4 × Q × (0.44×D + SS + A)</td>
+        </tr>
+        <tr>
+          <td class="highlight">CETESB</td>
+          <td style="font-size: 0.85rem; text-align: center;">P = (0.23×D + 1.5×T) × 10⁻³<br>W = 86400 × P × Q</td>
+        </tr>
+        <tr>
+          <td class="highlight">J. Romero Rojas</td>
+          <td style="font-size: 0.85rem; text-align: center;">W = ((T + 0.3×D) × Q × 10⁻³) × 86400<br>(kg/día lodo seco)</td>
+        </tr>
+      </table>
+
+      <h2 style="margin-top: 20px;">DESCRIPCIÓN DE VARIABLES</h2>
+      <table>
+        <tr><th style="text-align: center;">Variable</th><th style="text-align: center;">Descripción</th><th style="text-align: center;">Unidad</th></tr>
+        <tr><td><b>P</b></td><td>Concentración de lodos</td><td>kg/m³</td></tr>
+        <tr><td><b>W / S</b></td><td>Producción total de lodos</td><td>kg/día</td></tr>
+        <tr><td><b>Q</b></td><td>Caudal de agua tratada</td><td>m³/s</td></tr>
+        <tr><td><b>T</b></td><td>Turbiedad del agua cruda</td><td>NTU</td></tr>
+        <tr><td><b>C</b></td><td>Color aparente del agua</td><td>uPt-Co</td></tr>
+        <tr><td><b>D</b></td><td>Dosis de coagulante</td><td>mg/L</td></tr>
+        <tr><td><b>SS</b></td><td>Sólidos suspendidos totales</td><td>mg/L</td></tr>
+        <tr><td><b>A</b></td><td>Concentración de aluminio residual</td><td>mg/L</td></tr>
+      </table>
+    </div>
+
+    <!-- Gráfico -->
+    <div class="card chart-container">
+      <h2>COMPARACIÓN DE PRODUCCIÓN DE LODOS (kg/día)</h2>
+      <canvas id="grafico"></canvas>
+    </div>
+  </div>
+
+  <p style="text-align: center; margin-top: 20px; font-size: 0.8rem; color: #888;">© 2026 David Hernandez - Todos los derechos reservados</p>
+  </div>
+
+  <script>
+    function calcular() {
+      var Q = parseFloat(document.getElementById('Q').value) || 0;
+      var T = parseFloat(document.getElementById('T').value) || 0;
+      var C = parseFloat(document.getElementById('C').value) || 0;
+      var D = parseFloat(document.getElementById('D').value) || 0;
+      var SS = parseFloat(document.getElementById('SS').value) || 0;
+      var A = parseFloat(document.getElementById('A').value) || 0;
+      var factor = parseFloat(document.getElementById('factor').value) || 1.2;
+      var tieneDes = document.getElementById('tieneDesarenador').checked;
+      var effDes = parseFloat(document.getElementById('effDes').value) || 0;
+
+      // Mostrar/ocultar eficiencia del desarenador
+      document.getElementById('filaDesarenador').style.display = tieneDes ? '' : 'none';
+
+      // Turbiedad corregida por desarenador
+      var Tcorr = tieneDes ? T * (1 - effDes/100) : T;
+      document.getElementById('tCorregida').textContent = Tcorr.toFixed(2);
+
+      // Conversión T → SS usando T corregida
+      var ssCalculado = Tcorr * factor;
+      document.getElementById('ssCalc').textContent = ssCalculado.toFixed(2);
+
+      // Usar SS calculado o manual
+      var usarSS = document.getElementById('usarSSCalculado').checked;
+      var SSfinal = usarSS ? ssCalculado : SS;
+
+// AFEE: P = (1.2*T + 0.07*C + 0.17*D + A) * 10^-3
+      // Si usa SS propio, usa Tcorr para cálculo (T ya está corregida por desarenador)
+      var termAfeT = usarSS ? SSfinal : 1.2*Tcorr;
+      var termAfeA = usarSS ? 0 : A;
+      var afee_P = (termAfeT + 0.07*C + 0.17*D + termAfeA) * 0.001;
+      var afee_W = 86400 * afee_P * Q;
+
+      // Cornwell: P = (0.44*D + 1.5*T + A) * 10^-3
+      // Si usa SS propio, usa Tcorr
+      var termCornT = usarSS ? SSfinal : 1.5*Tcorr;
+      var termCornA = usarSS ? 0 : A;
+      var corn_P = (0.44*D + termCornT + termCornA) * 0.001;
+      var corn_W = 86400 * corn_P * Q;
+
+      // AWWA: P = 3.5 * 10^-3 * T^0.66 (usa Tcorr)
+      var awwa_P = 0.0035 * Math.pow(Tcorr, 0.66);
+      var awwa_W = 86400 * awwa_P * Q;
+
+      // CETESB: P = (0.23*D + 1.5*T) * 10^-3
+      // Si usa SS propio, usa Tcorr
+      var termCeteT = usarSS ? SSfinal : 1.5*Tcorr;
+      var cete_P = (0.23*D + termCeteT) * 0.001;
+      var cete_W = 86400 * cete_P * Q;
+
+      // Coskun: S = 86.4 * Q * (0.44*D + SSfinal + A)
+      var cos_S = 86.4 * Q * (0.44*D + SSfinal + A);
+
+      // J. Romero Rojas: W = ((T + 0.3*D) * Q * 10^-3) * 86400
+      // W = kg/día lodo seco, T = turbiedad, D = dosis, Q = m³/s
+      var romero_W = ((Tcorr + 0.3*D) * Q * 0.001) * 86400;
+
+      // Mostrar resultados
+      document.getElementById('afee_P').textContent = afee_P.toFixed(4);
+      document.getElementById('afee_W').textContent = afee_W.toFixed(2);
+
+      document.getElementById('corn_P').textContent = corn_P.toFixed(4);
+      document.getElementById('corn_W').textContent = corn_W.toFixed(2);
+
+      document.getElementById('awwa_P').textContent = awwa_P.toFixed(4);
+      document.getElementById('awwa_W').textContent = awwa_W.toFixed(2);
+
+      document.getElementById('cos_P').textContent = '-';
+      document.getElementById('cos_W').textContent = cos_S.toFixed(2);
+
+document.getElementById('cete_P').textContent = cete_P.toFixed(4);
+      document.getElementById('cete_W').textContent = cete_W.toFixed(2);
+
+      document.getElementById('romero_W').textContent = romero_W.toFixed(2);
+
+      // Actualizar gráfico
+      actualizarGrafico(afee_W, corn_W, awwa_W, cos_S, cete_W, romero_W);
+    }
+
+    var chart;
+    function actualizarGrafico(afee, corn, awwa, cos, cete, romero) {
+      var ctx = document.getElementById('grafico').getContext('2d');
+
+      if (chart) {
+        chart.data.datasets[0].data = [afee, corn, awwa, cos, cete, romero];
+        chart.update();
+      } else {
+        chart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: ['AFEE', 'Cornwell', 'AWWA', 'Coskun', 'CETESB', 'J. Romero'],
+            datasets: [{
+              label: 'Producción de Lodos (kg/día)',
+              data: [afee, corn, awwa, cos, cete, romero],
+              backgroundColor: [
+                'rgba(233, 69, 96, 0.7)',
+                'rgba(74, 222, 128, 0.7)',
+                'rgba(96, 165, 250, 0.7)',
+                'rgba(251, 191, 36, 0.7)',
+                'rgba(167, 139, 250, 0.7)',
+                'rgba(249, 115, 22, 0.7)'
+              ],
+              borderColor: [
+                'rgba(233, 69, 96, 1)',
+                'rgba(74, 222, 128, 1)',
+                'rgba(96, 165, 250, 1)',
+                'rgba(251, 191, 36, 1)',
+                'rgba(167, 139, 250, 1)',
+                'rgba(249, 115, 22, 1)'
+              ],
+              borderWidth: 2
+            }]
+          },
+          options: {
+            responsive: true,
+            scales: {
+              y: { beginAtZero: true, title: { display: true, text: 'kg/día', color: '#888' } },
+              x: { title: { display: true, text: 'Modelo', color: '#888' } }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: function(context) { return context.parsed.y.toFixed(2) + ' kg/día'; } } }
+            }
+          }
+        });
+      }
+    }
+
+    calcular();
+  </script>
+</body>
+</html>
